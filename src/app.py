@@ -18,7 +18,8 @@ class SemanticImageSearchApp:
         use_description: bool = True,
         batch_size: int = 16,
         model_name: str = "ViT-B-32",
-        pretrained: str = "openai"
+        pretrained: str = "openai",
+        image_weight: float = 0.5
     ):
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         self.batch_size = batch_size
@@ -48,7 +49,8 @@ class SemanticImageSearchApp:
         self.image_processor = ImageProcessor(
             model=self.model,
             preprocess=self.preprocess,
-            device=self.device
+            device=self.device,
+            image_weight=image_weight
         )
 
         self.retrieval_engine = RetrievalEngine(
@@ -77,12 +79,12 @@ class SemanticImageSearchApp:
         if not Path(rows_path).exists():
             raise FileNotFoundError(f"Missing rows file: {rows_path}")
 
-        self.image_embeddings = torch.load(embeddings_path, map_location=self.device , weights_only=False)
-        self.rows = torch.load(rows_path, map_location="cpu" ,weights_only=False)
+        self.image_embeddings = torch.load(embeddings_path, map_location=self.device, weights_only=False)
+        self.rows = torch.load(rows_path, map_location="cpu", weights_only=False)
 
     def build_index(self):
         print(f"Loaded {len(self.dataset)} images")
-        print("Building image embeddings...")
+        print("Building combined image+text embeddings...")
 
         self.image_embeddings, self.rows = self.image_processor.build_image_embeddings(
             dataset=self.dataset,

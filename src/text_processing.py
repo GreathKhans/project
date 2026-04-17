@@ -14,11 +14,14 @@ class TextProcessor:
 
         return ". ".join(part for part in parts if part).strip()
 
-    def encode_query(self, query: str, model, device: str):
-        tokens = self.tokenizer([query]).to(device)
+    def encode_texts(self, texts, model, device: str):
+        tokens = self.tokenizer(texts).to(device)
 
         with torch.no_grad():
             text_emb = model.encode_text(tokens)
             text_emb = text_emb / text_emb.norm(dim=-1, keepdim=True)
 
         return text_emb
+
+    def encode_query(self, query: str, model, device: str):
+        return self.encode_texts([query], model, device)
