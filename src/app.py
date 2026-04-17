@@ -6,6 +6,8 @@ from data_loader import ImageCaptionDataset
 from text_processing import TextProcessor
 from image_processing import ImageProcessor
 from retrieval import RetrievalEngine
+from bm25_retrieval import BM25RetrievalEngine
+from fusion import reciprocal_rank_fusion
 from filters import MetadataFilter
 
 
@@ -18,11 +20,11 @@ class SemanticImageSearchApp:
         use_description: bool = True,
         batch_size: int = 16,
         model_name: str = "ViT-B-32",
-        pretrained: str = "openai",
-        image_weight: float = 0.5
+        pretrained: str = "openai"
     ):
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         self.batch_size = batch_size
+        self.use_description = use_description
 
         self.dataset = ImageCaptionDataset(
             images_dir=images_dir,
@@ -49,8 +51,7 @@ class SemanticImageSearchApp:
         self.image_processor = ImageProcessor(
             model=self.model,
             preprocess=self.preprocess,
-            device=self.device,
-            image_weight=image_weight
+            device=self.device
         )
 
         self.retrieval_engine = RetrievalEngine(
@@ -59,32 +60,58 @@ class SemanticImageSearchApp:
             device=self.device
         )
 
+        self.bm25_engine = BM25RetrievalEngine(
+            text_processor=self.text_processor
+        )
+
         self.image_embeddings = None
         self.rows = None
 
-    def save_index(self, embeddings_path: str = "image_embeddings.pt", rows_path: str = "rows.pt"):
+    def save_index(
+        self,
+        embeddings_path: str = "image_embeddings.pt",
+        rows_path: str = "rows.pt",
+        bm25_dir: str = "bm25_index"
+    ):
         if self.image_embeddings is None or self.rows is None:
             raise RuntimeError("No index to save. Call build_index() first.")
 
         Path(embeddings_path).parent.mkdir(parents=True, exist_ok=True)
         Path(rows_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(bm25_dir).mkdir(parents=True, exist_ok=True)
 
         torch.save(self.image_embeddings.cpu(), embeddings_path)
         torch.save(self.rows, rows_path)
+        self.bm25_engine.save(bm25_dir)
 
-    def load_index(self, embeddings_path: str = "image_embeddings.pt", rows_path: str = "rows.pt"):
+    def load_index(
+        self,
+        embeddings_path: str = "image_embeddings.pt",
+        rows_path: str = "rows.pt",
+        bm25_dir: str = "bm25_index"
+    ):
         if not Path(embeddings_path).exists():
             raise FileNotFoundError(f"Missing embeddings file: {embeddings_path}")
 
         if not Path(rows_path).exists():
             raise FileNotFoundError(f"Missing rows file: {rows_path}")
 
-        self.image_embeddings = torch.load(embeddings_path, map_location=self.device, weights_only=False)
-        self.rows = torch.load(rows_path, map_location="cpu", weights_only=False)
+        self.image_embeddings = torch.load(
+            embeddings_path,
+            map_location=self.device,
+            weights_only=False
+        )
+        self.rows = torch.load(
+            rows_path,
+            map_location="cpu",
+            weights_only=False
+        )
+
+        self.bm25_engine.load(bm25_dir)
 
     def build_index(self):
         print(f"Loaded {len(self.dataset)} images")
-        print("Building combined image+text embeddings...")
+        print("Building CLIP image embeddings...")
 
         self.image_embeddings, self.rows = self.image_processor.build_image_embeddings(
             dataset=self.dataset,
@@ -92,9 +119,14 @@ class SemanticImageSearchApp:
             batch_size=self.batch_size
         )
 
-        print("Done:", self.image_embeddings.shape)
+        print("CLIP index done:", self.image_embeddings.shape)
+        print("Building BM25 index...")
 
-    def search(self, query: str, artist: str = "", top_k: int = 5):
+        self.bm25_engine.build_index(self.rows)
+
+        print("BM25 index done.")
+
+    def search_clip(self, query: str, artist: str = "", top_k: int = 5):
         if self.image_embeddings is None or self.rows is None:
             raise RuntimeError("Index not built. Call build_index() first.")
 
@@ -104,6 +136,7 @@ class SemanticImageSearchApp:
                 image_embeddings=self.image_embeddings,
                 artist=artist
             )
+
             return self.retrieval_engine.search_filtered(
                 query=query,
                 filtered_embeddings=filtered_embeddings,
@@ -116,4 +149,41 @@ class SemanticImageSearchApp:
             image_embeddings=self.image_embeddings,
             rows=self.rows,
             top_k=top_k
+        )
+
+    def search_bm25(self, query: str, artist: str = "", top_k: int = 5):
+        if self.rows is None:
+            raise RuntimeError("Index not built. Call build_index() first.")
+
+        results = self.bm25_engine.search(query=query, top_k=top_k * 5)
+
+        if artist:
+            artist_lower = artist.lower().strip()
+            results = [
+                r for r in results
+                if r["artist_name"] and r["artist_name"].lower().strip() == artist_lower
+            ]
+
+        return results[:top_k]
+
+    def search_hybrid(
+        self,
+        query: str,
+        artist: str = "",
+        top_k: int = 5,
+        clip_k: int = 50,
+        bm25_k: int = 50,
+        rrf_k: int = 60
+    ):
+        clip_results = self.search_clip(query=query, artist=artist, top_k=clip_k)
+        bm25_results = self.search_bm25(query=query, artist=artist, top_k=bm25_k)
+
+        return reciprocal_rank_fusion(
+            rankings={
+                "clip": clip_results,
+                "bm25": bm25_results,
+            },
+            id_key="image_id",
+            top_k=top_k,
+            k=rrf_k
         )

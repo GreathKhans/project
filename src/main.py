@@ -12,12 +12,20 @@ def main():
     )
 
     try:
-        app.load_index()
+        app.load_index(
+            embeddings_path="image_embeddings.pt",
+            rows_path="rows.pt",
+            bm25_dir="bm25_index"
+        )
         print("Loaded saved index.")
     except Exception as e:
         print(f"Saved index missing or corrupted ({e}). Building a new one...")
         app.build_index()
-        app.save_index()
+        app.save_index(
+            embeddings_path="image_embeddings.pt",
+            rows_path="rows.pt",
+            bm25_dir="bm25_index"
+        )
         print("Index saved.")
 
     while True:
@@ -28,7 +36,28 @@ def main():
 
         artist = input("Enter artist filter (optional): ").strip()
 
-        results = app.search(query=query, artist=artist, top_k=3)
+        results = app.search_hybrid(
+            query=query,
+            artist=artist,
+            top_k=3
+        )
+
+        if not results:
+            print("No results found.")
+            continue
+
+        print("\nHybrid results:")
+        for r in results:
+            print(f"Hybrid rank: {r.get('rank')}")
+            print(f"Image ID: {r.get('image_id')}")
+            print(f"Artist: {r.get('artist_name')}")
+            print(f"CLIP rank: {r.get('clip_rank')}")
+            print(f"BM25 rank: {r.get('bm25_rank')}")
+            print(f"RRF score: {r.get('rrf_score'):.6f}")
+            print(f"Text: {r.get('text')}")
+            print(f"Path: {r.get('image_path')}")
+            print("-" * 40)
+
         show_results(results)
 
 

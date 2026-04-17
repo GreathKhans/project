@@ -9,16 +9,18 @@ def show_results(results):
 
     print("\nResults:")
     for i, r in enumerate(results, 1):
-        print(f"\nRank {i}")
-        print(" Image:", r["image_id"])
-        print(" Artist:", r["artist_name"])
-        print(" Score:", round(r["score"], 4))
-        print(" Text:", r["text"][:160])
+        print(f"\nHybrid Rank: {r.get('rank', i)}")
+        print(" Image:", r.get("image_id"))
+        print(" Artist:", r.get("artist_name"))
+        print(" CLIP Rank:", r.get("clip_rank"))
+        print(" BM25 Rank:", r.get("bm25_rank"))
+        print(" RRF Score:", round(r.get("rrf_score", 0.0), 6))
+        print(" Text:", r.get("text", "")[:160])
 
     cols = min(3, len(results))
     rows_count = (len(results) + cols - 1) // cols
 
-    fig, axes = plt.subplots(rows_count, cols, figsize=(5 * cols, 5 * rows_count))
+    fig, axes = plt.subplots(rows_count, cols, figsize=(5 * cols, 6 * rows_count))
 
     if rows_count == 1 and cols == 1:
         axes = [axes]
@@ -31,10 +33,21 @@ def show_results(results):
         img = Image.open(result["image_path"]).convert("RGB")
         ax.imshow(img)
         ax.axis("off")
-        ax.set_title(
-            f"{result['image_id']}\n{result['artist_name']}\nscore={result['score']:.3f}",
-            fontsize=10
+
+        hybrid_rank = result.get("rank")
+        clip_rank = result.get("clip_rank")
+        bm25_rank = result.get("bm25_rank")
+        rrf_score = result.get("rrf_score", 0.0)
+
+        title = (
+            f"Hybrid #{hybrid_rank}\n"
+            f"{result.get('image_id')}\n"
+            f"{result.get('artist_name')}\n"
+            f"CLIP={clip_rank} | BM25={bm25_rank}\n"
+            f"RRF={rrf_score:.6f}"
         )
+
+        ax.set_title(title, fontsize=10)
 
     for ax in axes[len(results):]:
         ax.axis("off")
