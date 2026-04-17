@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Virtual environment
+.venv/
+venv/
+env/
+
+# UV
+uv.lock
+
+# VS Code
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Data 
+data/
+*.pt
+*.zip
+
+# Logs
+*.log
+
+# Jupyter
+.ipynb_checkpoints/
