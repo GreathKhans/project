@@ -12,7 +12,7 @@ class RetrievalEngine:
         query: str,
         rows,
         sims,
-        missing_penalty: float = 0.02,
+        missing_penalty: float = 0.01,
         match_bonus: float = 0.005
     ):
         query_terms = [term.lower() for term in query.strip().split() if term.strip()]
@@ -69,7 +69,7 @@ class RetrievalEngine:
         filtered_embeddings = torch.cat(filtered_embeddings, dim=0)
 
         query_emb = self.text_processor.encode_query(query, self.model, self.device)
-        sims = (query_emb.cpu() @ filtered_embeddings.T).squeeze(0)
+        sims = (query_emb.cpu() @ filtered_embeddings.T).squeeze(0) 
 
         sims = self._apply_keyword_penalty(
             query,

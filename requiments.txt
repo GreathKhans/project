@@ -1,0 +1,12 @@
+torch
+open-clip-torch
+pandas
+pillow
+numpy
+matplotlib
+fastapi
+uvicorn
+pydantic
+scikit-learn
+rank-bm25
+python-multipart

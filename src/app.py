@@ -2,13 +2,13 @@ import torch
 import open_clip
 from pathlib import Path
 
-from data_loader import ImageCaptionDataset
-from text_processing import TextProcessor
-from image_processing import ImageProcessor
-from retrieval import RetrievalEngine
-from bm25_retrieval import BM25RetrievalEngine
-from fusion import reciprocal_rank_fusion
-from filters import MetadataFilter
+from src.data_loader import ImageCaptionDataset
+from src.text_processing import TextProcessor
+from src.image_processing import ImageProcessor
+from src.Clip_retrieval import RetrievalEngine
+from src.bm25_retrieval import BM25RetrievalEngine
+from src.fusion import reciprocal_rank_fusion
+from src.filters import MetadataFilter
 
 
 class SemanticImageSearchApp:
@@ -173,10 +173,48 @@ class SemanticImageSearchApp:
         top_k: int = 5,
         clip_k: int = 50,
         bm25_k: int = 50,
-        rrf_k: int = 60
+        rrf_k: int = 60,
+        clip_threshold: float = 0.0,
+        bm25_threshold: float = 0.0,
+        mode: str = "hybrid"
     ):
         clip_results = self.search_clip(query=query, artist=artist, top_k=clip_k)
         bm25_results = self.search_bm25(query=query, artist=artist, top_k=bm25_k)
+
+        # CLIP calibration: cosine score roughly -> [0, 1]
+        for r in clip_results:
+            r["raw_clip_score"] = r["score"]
+            r["clip_score"] = (r["score"] + 1.0) / 2.0
+            r["score"] = r["clip_score"]
+
+        clip_results = [
+            r for r in clip_results
+            if r["clip_score"] >= clip_threshold
+        ]
+
+        bm25_results = [
+            r for r in bm25_results
+            if r["score"] >= bm25_threshold
+        ]
+
+        if mode == "clip":
+            return clip_results[:top_k]
+
+        if mode == "bm25":
+            return bm25_results[:top_k]
+
+        if not clip_results:
+            return []
+
+        clip_ids = {r["image_id"] for r in clip_results}
+
+        bm25_results = [
+            r for r in bm25_results
+            if r["image_id"] in clip_ids
+        ]
+
+        if not clip_results and not bm25_results:
+            return []
 
         return reciprocal_rank_fusion(
             rankings={

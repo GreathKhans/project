@@ -6,12 +6,17 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "bm25s>=0.3.3",
+    "fastapi>=0.136.1",
+    "gradio>=6.13.0",
     "image>=1.5.33",
     "matplotlib>=3.10.8",
     "numpy>=2.4.4",
     "open-clip-torch>=3.3.0",
     "panda>=0.3.1",
     "pandas>=3.0.2",
+    "pillow>=12.2.0",
     "torch>=2.11.0",
+    "torchvision>=0.26.0",
     "ultralytics>=8.4.38",
+    "uvicorn>=0.46.0",
 ]
