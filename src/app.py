@@ -10,6 +10,9 @@ from src.bm25_retrieval import BM25RetrievalEngine
 from src.fusion import reciprocal_rank_fusion
 from src.filters import MetadataFilter
 
+# ✅ ADDED (STEP 1: query expansion)
+from src.dataset_query_expansion import DatasetQueryExpansion
+
 
 class SemanticImageSearchApp:
     def __init__(
@@ -66,6 +69,50 @@ class SemanticImageSearchApp:
 
         self.image_embeddings = None
         self.rows = None
+
+        # ✅ ADDED (STEP 1: dataset-based query expansion)
+        self.query_expander = DatasetQueryExpansion(captions_csv)
+
+    # =========================
+    # ✅ STEP 2 UPGRADED: QUERY VALIDATION
+    # =========================
+    def is_valid_query(self, query: str) -> bool:
+        query = query.strip().lower()
+
+        if len(query) < 2:
+            return False
+
+        if query.isdigit():
+            return False
+
+        # reject repeated spam like "zzzz"
+        if len(set(query)) == 1:
+            return False
+
+        # reject keyboard spam patterns like "asdfgh", "qwerty"
+        spam_patterns = ["asdf", "qwer", "zxcv", "hjkl"]
+        if any(p in query for p in spam_patterns):
+            return False
+
+        if sum(c.isalpha() for c in query) < 2:
+            return False
+
+        return True
+
+    # =========================
+    # NEW: CLIP CONFIDENCE CHECK
+    # =========================
+    def is_confident_clip_result(self, results, top_k=5, threshold=0.2) -> bool:
+        if not results:
+            return False
+
+        top1 = results[0]["score"]
+        avg_topk = sum(r["score"] for r in results[:top_k]) / min(top_k, len(results))
+
+        if top1 < threshold and avg_topk < threshold:
+            return False
+
+        return True
 
     def save_index(
         self,
@@ -137,19 +184,27 @@ class SemanticImageSearchApp:
                 artist=artist
             )
 
-            return self.retrieval_engine.search_filtered(
+            results = self.retrieval_engine.search_filtered(
                 query=query,
                 filtered_embeddings=filtered_embeddings,
                 filtered_rows=filtered_rows,
                 top_k=top_k
             )
+        else:
+            results = self.retrieval_engine.search(
+                query=query,
+                image_embeddings=self.image_embeddings,
+                rows=self.rows,
+                top_k=top_k
+            )
 
-        return self.retrieval_engine.search(
-            query=query,
-            image_embeddings=self.image_embeddings,
-            rows=self.rows,
-            top_k=top_k
-        )
+        # =========================
+        # STEP 2: CONFIDENCE CHECK (UPGRADED)
+        # =========================
+        if not self.is_confident_clip_result(results):
+            return []
+
+        return results
 
     def search_bm25(self, query: str, artist: str = "", top_k: int = 5):
         if self.rows is None:
@@ -178,10 +233,18 @@ class SemanticImageSearchApp:
         bm25_threshold: float = 0.0,
         mode: str = "hybrid"
     ):
-        clip_results = self.search_clip(query=query, artist=artist, top_k=clip_k)
-        bm25_results = self.search_bm25(query=query, artist=artist, top_k=bm25_k)
 
-        # CLIP calibration: cosine score roughly -> [0, 1]
+        # =========================
+        # STEP 2: QUERY VALIDATION (UPGRADED)
+        # =========================
+        if not self.is_valid_query(query):
+            return []
+
+        expanded_query = self.query_expander.expand(query)
+
+        clip_results = self.search_clip(query=expanded_query, artist=artist, top_k=clip_k)
+        bm25_results = self.search_bm25(query=expanded_query, artist=artist, top_k=bm25_k)
+
         for r in clip_results:
             r["raw_clip_score"] = r["score"]
             r["clip_score"] = (r["score"] + 1.0) / 2.0
